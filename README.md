@@ -12,7 +12,7 @@ invoance = "0.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-MSRV: 1.75.
+MSRV: 1.86 (driven by transitive dependencies of `reqwest`).
 
 ## Quick start
 
