@@ -8,7 +8,7 @@ Async, built on [`tokio`](https://tokio.rs) and [`reqwest`](https://docs.rs/reqw
 
 ```toml
 [dependencies]
-invoance = "0.1"
+invoance = "0.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
