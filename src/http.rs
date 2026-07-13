@@ -157,6 +157,29 @@ impl HttpTransport {
         self.handle_json(resp, ctx).await
     }
 
+    pub(crate) async fn patch<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<T, Error> {
+        let url = self.build_url(path, None);
+        let ctx = RequestContext {
+            method: "PATCH".into(),
+            path: path.into(),
+        };
+        let mut headers = self.base_headers.clone();
+        headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        );
+        let mut req = self.client.patch(&url).headers(headers);
+        if let Some(b) = body {
+            req = req.json(b);
+        }
+        let resp = self.send(req, &ctx).await?;
+        self.handle_json(resp, ctx).await
+    }
+
     pub(crate) async fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T, Error> {
         let url = self.build_url(path, None);
         let ctx = RequestContext {

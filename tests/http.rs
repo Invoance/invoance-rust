@@ -149,14 +149,38 @@ async fn server_error_without_body() {
     assert!(err.to_string().contains("(no response body)"));
 }
 
+fn me_body() -> serde_json::Value {
+    json!({
+        "valid": true,
+        "organization": {
+            "id": "org_1",
+            "name": "Acme",
+            "issuer_name": "Acme Corp",
+            "primary_domain": "acme.example",
+            "domain_verified": true,
+            "plan_tier": "growth"
+        },
+        "tenant": { "id": "ten_1", "name": "Acme" },
+        "api_key": {
+            "id": "key_1",
+            "name": "ci key",
+            "key_prefix": "inv_test",
+            "key_last4": "_key",
+            "scopes": ["audit:read", "audit:write"],
+            "created_at": "2026-07-01T00:00:00Z",
+            "last_used_at": null
+        },
+        "limits": { "rate_limit_per_sec": 50 }
+    })
+}
+
 #[tokio::test]
 async fn validate_reports_ok() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/v1/events"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "events": [], "page": 1, "limit": 1, "total": 0, "has_more": false
-        })))
+        .and(path("/v1/me"))
+        .and(header("authorization", "Bearer inv_test_key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(me_body()))
         .mount(&server)
         .await;
 
@@ -167,10 +191,53 @@ async fn validate_reports_ok() {
 }
 
 #[tokio::test]
+async fn validate_succeeds_for_scope_limited_key() {
+    // /v1/me requires no scope: a key that can ONLY touch audit endpoints
+    // (listing events would 403) must still validate cleanly.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(me_body()))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/v1/events"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({ "error": "missing_scope" })))
+        .mount(&server)
+        .await;
+
+    let c = client(&server.uri());
+    let res = c.validate().await;
+    assert!(res.valid);
+    assert_eq!(res.reason, None);
+}
+
+#[tokio::test]
+async fn validate_invalid_key_reports_invalid() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(json!({
+            "error": "invalid_api_key",
+            "message": "API key is invalid"
+        })))
+        .mount(&server)
+        .await;
+
+    let c = client(&server.uri());
+    let res = c.validate().await;
+    assert!(!res.valid);
+    assert_eq!(
+        res.reason.as_deref(),
+        Some("Authentication failed — check INVOANCE_API_KEY")
+    );
+}
+
+#[tokio::test]
 async fn validate_forbidden_still_valid() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
-        .and(path("/v1/events"))
+        .and(path("/v1/me"))
         .respond_with(ResponseTemplate::new(403).set_body_json(json!({ "error": "forbidden" })))
         .mount(&server)
         .await;
@@ -180,8 +247,49 @@ async fn validate_forbidden_still_valid() {
     assert!(res.valid);
     assert_eq!(
         res.reason.as_deref(),
-        Some("API key authenticated but lacks permission to list events")
+        Some("API key authenticated but the request was blocked (IP access rules)")
     );
+}
+
+#[tokio::test]
+async fn me_returns_raw_body() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me"))
+        .and(header("authorization", "Bearer inv_test_key"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(me_body()))
+        .mount(&server)
+        .await;
+
+    let c = client(&server.uri());
+    let me = c.me().await.expect("me should succeed");
+    assert_eq!(me["valid"], json!(true));
+    assert_eq!(me["organization"]["id"], json!("org_1"));
+    assert_eq!(me["tenant"]["id"], json!("ten_1"));
+    assert_eq!(me["api_key"]["key_prefix"], json!("inv_test"));
+    assert_eq!(
+        me["api_key"]["scopes"],
+        json!(["audit:read", "audit:write"])
+    );
+    assert_eq!(me["limits"]["rate_limit_per_sec"], json!(50));
+}
+
+#[tokio::test]
+async fn me_invalid_key_is_authentication_error() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/me"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(json!({
+            "error": "invalid_api_key",
+            "message": "API key is invalid"
+        })))
+        .mount(&server)
+        .await;
+
+    let c = client(&server.uri());
+    let err = c.me().await.expect_err("should error");
+    assert!(err.is_authentication());
+    assert_eq!(err.error_code(), Some("invalid_api_key"));
 }
 
 #[tokio::test]

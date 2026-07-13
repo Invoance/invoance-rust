@@ -120,7 +120,9 @@ if !result.valid {
 # }
 ```
 
-`validate()` probes `GET /v1/events?limit=1`, never returns `Err` for the probe itself, and yields `{ valid, reason, base_url }` — use it in health checks, startup scripts, or CI guards.
+`validate()` probes `GET /v1/me` (which requires no scopes, so scope-limited keys validate too), never returns `Err` for the probe itself, and yields `{ valid, reason, base_url }` — use it in health checks, startup scripts, or CI guards.
+
+Need the details behind the key? `client.me()` returns the raw `GET /v1/me` introspection document (`serde_json::Value`): organization, tenant, API-key metadata (scopes, prefix, last4), and rate limits.
 
 ## Error handling
 
@@ -490,7 +492,7 @@ let checked = audit.events.verify("evt_123").await?;
 #### `client.audit().orgs` — end-customer organizations
 
 ```rust
-use invoance::models::CreateAuditOrgParams;
+use invoance::models::{CreateAuditOrgParams, ListAuditOrgsParams, UpdateAuditOrgParams};
 # async fn run(client: invoance::InvoanceClient) -> Result<(), invoance::Error> {
 let audit = client.audit();
 
@@ -503,7 +505,37 @@ audit
     })
     .await?;
 
-audit.orgs.list().await?;                              // GET /audit/orgs
+// list — GET /audit/orgs (archived orgs are excluded by default)
+audit.orgs.list(Default::default()).await?;
+audit
+    .orgs
+    .list(ListAuditOrgsParams {
+        include_archived: Some(true),
+    })
+    .await?;
+
+// update — PATCH /audit/orgs/{id} (rename; `name: None` clears it)
+audit
+    .orgs
+    .update(
+        "org_customer_1",
+        UpdateAuditOrgParams {
+            name: Some("Acme Corp Ltd".into()),
+        },
+    )
+    .await?;
+
+// archive / unarchive — POST .../archive, POST .../unarchive (idempotent).
+// Archiving freezes new activity (ingest/streams/portal/exports return 409
+// org_archived); history stays verifiable.
+audit.orgs.archive("org_customer_1").await?;
+audit.orgs.unarchive("org_customer_1").await?;
+
+// delete — DELETE /audit/orgs/{id}. Only when nothing signed would be
+// destroyed (never-ingested, or archived + retention fully purged);
+// 409 org_not_deletable otherwise.
+audit.orgs.delete("org_customer_1").await?;
+
 audit.orgs.integrity("org_customer_1").await?;         // GET .../integrity
 audit.orgs.set_retention("org_customer_1", 365).await?; // PUT .../retention
 # Ok(()) }

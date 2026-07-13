@@ -5,7 +5,6 @@ use std::sync::Arc;
 use crate::config::{resolve_config, ClientConfig};
 use crate::error::Error;
 use crate::http::HttpTransport;
-use crate::models::events::ListEventsParams;
 use crate::resources::{
     AttestationsResource, AuditResource, DocumentsResource, EventsResource, TracesResource,
 };
@@ -90,16 +89,22 @@ impl InvoanceClient {
         AuditResource::new(self.transport.clone())
     }
 
-    /// Probe a cheap authenticated endpoint (`GET /v1/events?limit=1`) to
-    /// confirm the API key works. Never returns `Err` for the probe itself —
-    /// every failure mode is folded into the [`ValidationResult`].
+    /// Fetch the key introspection document (`GET /v1/me`) — the organization,
+    /// tenant, API-key metadata (scopes, prefix, last4), and rate limits
+    /// behind the current key. Requires no scopes. Returns the raw decoded
+    /// JSON body.
+    pub async fn me(&self) -> Result<serde_json::Value, Error> {
+        self.transport.get_raw("/me").await
+    }
+
+    /// Probe the introspection endpoint (`GET /v1/me`) to confirm the API key
+    /// works. The endpoint requires no scopes, so a key restricted to a subset
+    /// of scopes (e.g. `audit:*` only) still validates. Never returns `Err`
+    /// for the probe itself — every failure mode is folded into the
+    /// [`ValidationResult`].
     pub async fn validate(&self) -> ValidationResult {
         let base_url = self.base_url.clone();
-        let params = ListEventsParams {
-            limit: Some(1),
-            ..Default::default()
-        };
-        match self.events().list(params).await {
+        match self.me().await {
             Ok(_) => ValidationResult {
                 valid: true,
                 reason: None,
@@ -112,7 +117,9 @@ impl InvoanceClient {
             },
             Err(e) if e.is_forbidden() => ValidationResult {
                 valid: true,
-                reason: Some("API key authenticated but lacks permission to list events".into()),
+                reason: Some(
+                    "API key authenticated but the request was blocked (IP access rules)".into(),
+                ),
                 base_url,
             },
             Err(e) if e.is_quota_exceeded() => ValidationResult {

@@ -5,6 +5,20 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `client.me()` — fetches the key introspection document from `GET /v1/me` (organization, tenant, API-key metadata including scopes, and rate limits) as raw decoded JSON (`serde_json::Value`).
+- Audit org lifecycle methods on `client.audit().orgs`: `update()` (`PATCH /audit/orgs/{id}` rename; `name: None` sends JSON `null` to clear the name), `archive()` / `unarchive()` (idempotent; archiving freezes new activity — ingest/streams/portal/exports return 409 `org_archived` — while history stays verifiable), and `delete()` (hard delete, allowed only when nothing signed would be destroyed; 409 `org_not_deletable` otherwise).
+- `UpdateAuditOrgParams` and `ListAuditOrgsParams` models.
+- `PATCH` verb on the HTTP transport.
+
+### Changed
+
+- `client.validate()` now probes `GET /v1/me` instead of `GET /v1/events?limit=1`. `/v1/me` requires no scopes, so keys limited to a scope subset (e.g. `audit:*` only) now validate cleanly instead of tripping the old probe's scope 403. The `ValidationResult` shape and classification are unchanged (200 ⇒ valid, 401 ⇒ invalid, 403/429 ⇒ valid with reason), except the 403 `reason` text — which previously encoded the events-probe quirk ("lacks permission to list events") — now reflects the only remaining 403 cause on `/v1/me`: "API key authenticated but the request was blocked (IP access rules)".
+- `client.audit().orgs.list()` now takes `ListAuditOrgsParams` with an `include_archived` option — archived orgs are excluded from the listing by default; org objects now include `archived_at` (string or null).
+
 ## [0.1.0] - 2026-07-06
 
 ### Added

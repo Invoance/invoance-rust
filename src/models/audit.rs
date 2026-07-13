@@ -73,6 +73,22 @@ pub struct CreateAuditOrgParams {
     pub name: Option<String>,
 }
 
+/// Parameters for [`AuditOrgsResource::update`](crate::resources::audit::AuditOrgsResource::update).
+#[derive(Debug, Clone, Default)]
+pub struct UpdateAuditOrgParams {
+    /// New display name; `None` sends JSON `null`, clearing it. The wire key
+    /// `name` is always sent.
+    pub name: Option<String>,
+}
+
+/// Parameters for [`AuditOrgsResource::list`](crate::resources::audit::AuditOrgsResource::list).
+#[derive(Debug, Clone, Default)]
+pub struct ListAuditOrgsParams {
+    /// Include archived orgs in the listing (excluded by default). Wire key
+    /// `include_archived`.
+    pub include_archived: Option<bool>,
+}
+
 /// Parameters for [`AuditStreamsResource::create`](crate::resources::audit::AuditStreamsResource::create).
 #[derive(Debug, Clone, Default)]
 pub struct CreateAuditStreamParams {

@@ -173,8 +173,57 @@ impl AuditOrgsResource {
             .await
     }
 
-    pub async fn list(&self) -> Result<Value, Error> {
-        self.t.get("/audit/orgs", None).await
+    /// `GET /audit/orgs` — archived orgs are excluded unless
+    /// `include_archived` is set.
+    pub async fn list(&self, params: ListAuditOrgsParams) -> Result<Value, Error> {
+        let q: QueryParams = vec![(
+            "include_archived",
+            params.include_archived.map(|v| v.to_string()),
+        )];
+        self.t.get("/audit/orgs", Some(q)).await
+    }
+
+    /// `PATCH /audit/orgs/{id}` — rename an org (`name: None` clears it).
+    pub async fn update(
+        &self,
+        organization_id: &str,
+        params: UpdateAuditOrgParams,
+    ) -> Result<Value, Error> {
+        let body = json!({ "name": params.name });
+        self.t
+            .patch(&format!("/audit/orgs/{organization_id}"), Some(&body))
+            .await
+    }
+
+    /// `POST /audit/orgs/{id}/archive` — idempotent; freezes new activity,
+    /// history stays verifiable.
+    pub async fn archive(&self, organization_id: &str) -> Result<Value, Error> {
+        self.t
+            .post(
+                &format!("/audit/orgs/{organization_id}/archive"),
+                None,
+                None,
+            )
+            .await
+    }
+
+    /// `POST /audit/orgs/{id}/unarchive` — idempotent.
+    pub async fn unarchive(&self, organization_id: &str) -> Result<Value, Error> {
+        self.t
+            .post(
+                &format!("/audit/orgs/{organization_id}/unarchive"),
+                None,
+                None,
+            )
+            .await
+    }
+
+    /// `DELETE /audit/orgs/{id}` — only when nothing signed would be destroyed
+    /// (409 `org_not_deletable` otherwise).
+    pub async fn delete(&self, organization_id: &str) -> Result<Value, Error> {
+        self.t
+            .delete(&format!("/audit/orgs/{organization_id}"))
+            .await
     }
 
     pub async fn integrity(&self, organization_id: &str) -> Result<Value, Error> {
